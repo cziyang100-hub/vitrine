@@ -1,0 +1,28 @@
+name: Retry unacquired macOS runner
+on:
+  workflow_run:
+    workflows: ["Build IPA from your own Spotify IPA"]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 8
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retry only jobs that never acquired a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs")
+          count=$(echo "$jobs" | jq '[.jobs[] | select(.name == "build" and .conclusion == "cancelled" and (.steps | length) == 0)] | length')
+          if [ "$count" -gt 0 ]; then
+            echo "Runner acquisition failed. Retrying..."
+            gh run rerun "$RUN_ID" --failed
+          else
+            echo "Not a runner acquisition failure. Skip retry."
+          fi
